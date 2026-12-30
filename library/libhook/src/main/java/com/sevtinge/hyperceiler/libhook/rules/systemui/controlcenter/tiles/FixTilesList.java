@@ -18,13 +18,77 @@
 */
 package com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.tiles;
 
+import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.Miui.isPad;
+
+import android.content.Context;
+
 import com.sevtinge.hyperceiler.libhook.R;
 import com.sevtinge.hyperceiler.libhook.base.BaseHook;
+import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool;
+
+import java.lang.reflect.Method;
+import java.util.LinkedHashSet;
+import java.util.Set;
+
+import io.github.lingqiqi5211.ezhooktool.xposed.EzXposed;
 
 public class FixTilesList extends BaseHook {
+    private static final String CLASS_MIUI_QS_HOST_ADAPTER =
+        "com.android.systemui.qs.pipeline.domain.adapter.MiuiQSHostAdapter";
+
+    private volatile String mCachedFixedTiles;
+
     @Override
     public void init() {
+        if (hookStockTilesWithHost()) return;
         setResReplacement("com.android.systemui", "string", "miui_quick_settings_tiles_stock", R.string.miui_quick_settings_tiles_stock);
         setResReplacement("com.android.systemui", "string", "miui_quick_settings_tiles_stock_pad", R.string.miui_quick_settings_tiles_stock_pad);
+    }
+
+    private boolean hookStockTilesWithHost() {
+        Class<?> hostClass = findClassIfExists(CLASS_MIUI_QS_HOST_ADAPTER);
+        if (hostClass == null) return false;
+
+        Method stockTilesMethod = findMethodExactIfExists(hostClass, "getStockTiles", new Class<?>[0]);
+        if (stockTilesMethod == null || stockTilesMethod.getReturnType() != String.class) return false;
+
+        return chain(stockTilesMethod, invocation -> {
+            String original = (String) invocation.proceed();
+            String fixed = resolveFixedTiles(invocation.getThisObject());
+            if (fixed == null || fixed.isEmpty()) return original;
+            // 优先保留原有顺序，也保留名称不带 custom_ 前缀的新增磁贴。
+            // 编辑页仍由系统的 TileQueryHelper 过滤不可用磁贴。
+            Set<String> existing = new LinkedHashSet<>();
+            if (original != null) appendSpecs(existing, original);
+            appendSpecs(existing, fixed);
+            return String.join(",", existing);
+        }) != null;
+    }
+
+    private static void appendSpecs(Set<String> target, String csv) {
+        for (String item : csv.split(",")) {
+            String spec = item.trim();
+            if (!spec.isEmpty()) target.add(spec);
+        }
+    }
+
+    private String resolveFixedTiles(Object hostAdapter) {
+        String cached = mCachedFixedTiles;
+        if (cached != null) return cached;
+        Context ctx = null;
+        if (hostAdapter != null) {
+            try {
+                ctx = (Context) callMethod(hostAdapter, "getUserContext");
+            } catch (Throwable ignored) {
+            }
+        }
+        if (ctx == null) {
+            ctx = EzXposed.getAppContextOrNull();
+        }
+        if (ctx == null) return null;
+        int resId = isPad() ? R.string.miui_quick_settings_tiles_stock_pad : R.string.miui_quick_settings_tiles_stock;
+        String value = AppsTool.getModuleRes(ctx).getString(resId);
+        mCachedFixedTiles = value;
+        return value;
     }
 }

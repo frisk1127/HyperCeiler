@@ -34,6 +34,7 @@ internal class MobileTypeVisibilityResolver(
         isWifiDefaultConnection: Boolean?,
         fallbackVisible: Boolean,
         forceDualMode: Boolean = false,
+        dataConnected: Boolean? = null,
     ): Boolean {
         val baseVisible = mobileTypeSingleVisible ?: fallbackVisible
         val useDualMode = forceDualMode || shouldUseDualRowDataSimSync()
@@ -45,25 +46,42 @@ internal class MobileTypeVisibilityResolver(
                 if (useDualMode) {
                     when (isWifiDefaultConnection) {
                         true -> false
-                        false -> true
+                        false -> dataConnected ?: true
                         null -> baseVisible
                     }
                 } else {
-                    mobileTypeSingleVisible ?: (isWifiDefaultConnection?.not() ?: true)
+                    when {
+                        isWifiDefaultConnection == true -> false
+                        dataConnected != null -> dataConnected
+                        mobileTypeSingleVisible != null -> mobileTypeSingleVisible
+                        else -> true
+                    }
                 }
             }
             0 -> {
                 if (useDualMode) {
                     when (isWifiDefaultConnection) {
                         true -> false
-                        false -> true
+                        false -> dataConnected ?: true
                         null -> baseVisible
                     }
                 } else {
-                    mobileTypeSingleVisible ?: (isWifiDefaultConnection?.not() ?: baseVisible)
+                    when {
+                        isWifiDefaultConnection == true -> false
+                        dataConnected != null -> dataConnected
+                        mobileTypeSingleVisible != null -> mobileTypeSingleVisible
+                        else -> baseVisible
+                    }
                 }
             }
-            4 -> baseVisible
+            4 -> {
+                when {
+                    mobileTypeSingleVisible != null -> mobileTypeSingleVisible
+                    isWifiDefaultConnection == true -> false
+                    dataConnected != null -> dataConnected
+                    else -> baseVisible
+                }
+            }
             else -> baseVisible
         }
     }
@@ -77,9 +95,15 @@ internal class MobileTypeVisibilityResolver(
         val baseVisible = mobileTypeVisible ?: fallbackVisible
         if (showMobileType) return false
         return when (mobileNetworkType) {
-            2 -> wifiConnected?.not() ?: baseVisible
+            2 -> when {
+                wifiConnected == true -> false
+                dataConnected != null -> dataConnected
+                mobileTypeVisible != null -> mobileTypeVisible
+                else -> baseVisible
+            }
             4 -> {
                 when {
+                    mobileTypeVisible != null -> mobileTypeVisible
                     wifiConnected == true -> false
                     dataConnected != null -> dataConnected
                     else -> baseVisible

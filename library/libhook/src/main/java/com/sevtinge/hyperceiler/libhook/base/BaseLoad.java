@@ -25,6 +25,7 @@ import com.sevtinge.hyperceiler.common.utils.api.ProjectApi;
 import com.sevtinge.hyperceiler.libhook.utils.api.ContextUtils;
 import com.sevtinge.hyperceiler.libhook.utils.api.ThreadPoolManager;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.DexKit;
+import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -162,6 +163,12 @@ public abstract class BaseLoad {
         }
     }
 
+    static void restoreTarget(PackageTarget target) {
+        synchronized (sLock) {
+            sTarget = target;
+        }
+    }
+
     public static ClassLoader getClassLoader() {
         PackageTarget target = getTarget();
         return target != null ? target.getClassLoader() : null;
@@ -210,13 +217,13 @@ public abstract class BaseLoad {
                 // 这对 SystemUI 这类长生命周期进程尤为重要。
                 Context activeContext = EzXposed.getAppContextOrNull();
                 if (activeContext != null) {
-                    EzResources.inject(activeContext);
+                    AppsTool.ensureHostModuleResources(activeContext);
                     return;
                 }
                 boolean isAndroid = SYSTEM_SERVER.equals(pkgName);
                 ContextUtils.getWaitContext(context -> {
                     if (context != null) {
-                        EzResources.inject(context);
+                        AppsTool.ensureHostModuleResources(context);
                     }
                 }, isAndroid);
             }

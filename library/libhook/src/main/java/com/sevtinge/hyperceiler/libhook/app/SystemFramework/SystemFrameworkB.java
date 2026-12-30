@@ -49,6 +49,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemframework.mipad.RestoreEsc;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.mipad.SetGestureNeedFingerNum;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.AllowDisableProtectedPackage;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.AllowManageAllNotifications;
+import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.AllowShareApkFrameworkOS4;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.AllowUntrustedTouchForU;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.AntiQues;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.AppLinkVerify;
@@ -63,6 +64,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.CleanShareM
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.ClipboardWhitelist;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.DeleteOnPostNotification;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.DisableGestureMonitor;
+import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.DisablePrestartFramework;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.DisableMiuiLite;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.DisableMiuiWatermark;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.DisablePinVerifyPer72h;
@@ -102,9 +104,15 @@ public class SystemFrameworkB extends BaseLoad {
         }
         initHook(new com.sevtinge.hyperceiler.libhook.rules.weather.WeatherNativeBridgeOS4(),
             com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion(4f));
-        // HYOS/Flutter launcher has no Java Activity entry. WMS owns its backdrop instead.
+        // Only the authenticated early unlock epoch remains here after rendering migration.
+        initHook(new com.sevtinge.hyperceiler.libhook.rules.home.dock.HomeUnlockTransitionOS4(),
+            com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion(4f));
+        // Legacy renderer remains available until native backend handoff is verified.
         initHook(new com.sevtinge.hyperceiler.libhook.rules.home.dock.HomeDockWindow(),
             com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isMoreHyperOSVersion(4f));
+        // Both switches are live in the same provider snapshot as the launcher endpoint.
+        initHook(new AllowShareApkFrameworkOS4(),
+            com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isHyperOSVersion(4f));
         // 核心破解
         initHook(BypassSignCheckForT.INSTANCE,
             (PrefsBridge.getBoolean("system_framework_core_patch_auth_creak") || PrefsBridge.getBoolean("system_framework_core_patch_disable_integrity"))
@@ -181,6 +189,7 @@ public class SystemFrameworkB extends BaseLoad {
         initHook(new BypassForceDownloadui(), PrefsBridge.getBoolean("system_framework_bypass_force_downloadui"));
         initHook(GMSDozeFixFramework.INSTANCE, PrefsBridge.getBoolean("powerkeeper_gms_doze_fix"));
         initHook(new NativeFilePicker(), PrefsBridge.getBoolean("system_framework_native_file_picker"));
+        initHook(new DisablePrestartFramework(), PrefsBridge.getBoolean("home_other_disable_prestart"));
 
         // 清理菜单
         initHook(new CleanShareMenu(), PrefsBridge.getBoolean("system_framework_clean_share_menu"));

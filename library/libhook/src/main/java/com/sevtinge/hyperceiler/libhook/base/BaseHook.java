@@ -32,6 +32,8 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.sevtinge.hyperceiler.common.log.XposedLog;
+import com.sevtinge.hyperceiler.common.utils.prefs.PrefsChangeObserver;
+import com.sevtinge.hyperceiler.libhook.BuildConfig;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.DexKit;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.IDexKit;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.IDexKitList;
@@ -39,6 +41,7 @@ import com.sevtinge.hyperceiler.libhook.utils.hookapi.dexkit.IDexKitList;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -127,7 +130,11 @@ public abstract class BaseHook {
                                                                @NonNull ContentObserver observer) {
         registerHotReloadCleanup(() -> {
             try {
-                resolver.unregisterContentObserver(observer);
+                if (observer instanceof PrefsChangeObserver prefsObserver) {
+                    prefsObserver.unregister(resolver);
+                } else {
+                    resolver.unregisterContentObserver(observer);
+                }
             } catch (IllegalArgumentException ignored) {
                 // 同上。
             }
@@ -424,20 +431,25 @@ public abstract class BaseHook {
 
     // ==================== 类查找 ====================
 
+    private static ClassLoader resolveDefaultClassLoader() {
+        ClassLoader targetLoader = BaseLoad.getClassLoader();
+        return targetLoader != null ? targetLoader : EzXposed.getSafeClassLoader();
+    }
+
     public static Class<?> findClass(String className) {
-        return ClassUtils.loadClass(className, EzXposed.getSafeClassLoader());
+        return ClassUtils.loadClass(className, resolveDefaultClassLoader());
     }
 
     public static Class<?> findClass(String className, ClassLoader classLoader) {
-        return ClassUtils.loadClass(className, classLoader != null ? classLoader : EzXposed.getSafeClassLoader());
+        return ClassUtils.loadClass(className, classLoader != null ? classLoader : resolveDefaultClassLoader());
     }
 
     public static Class<?> findClassIfExists(String className) {
-        return ClassUtils.loadClassOrNull(className, EzXposed.getSafeClassLoader());
+        return ClassUtils.loadClassOrNull(className, resolveDefaultClassLoader());
     }
 
     public static Class<?> findClassIfExists(String className, ClassLoader classLoader) {
-        return ClassUtils.loadClassOrNull(className, classLoader != null ? classLoader : EzXposed.getSafeClassLoader());
+        return ClassUtils.loadClassOrNull(className, classLoader != null ? classLoader : resolveDefaultClassLoader());
     }
 
     // ==================== 字段操作 ====================
@@ -1020,6 +1032,7 @@ public abstract class BaseHook {
     public static Set<XposedInterface.HookHandle> chainAllMethods(Class<?> clazz, String methodName, XposedInterface.Hooker hooker) {
         Set<XposedInterface.HookHandle> handles = new LinkedHashSet<>();
         for (Method method : Methods.find(clazz).filterByName(methodName).toList()) {
+            if (Modifier.isAbstract(method.getModifiers())) continue;
             handles.add(Hooks.intercept(method, hooker));
         }
         return handles;
@@ -1326,10 +1339,12 @@ public abstract class BaseHook {
      * }</pre>
      */
     protected final void debugProtect(String where, ThrowableRunnable action) {
-        try {
-            action.run();
-        } catch (Throwable t) {
-            debugCallbackError(where, t);
+        if (BuildConfig.BUILD_TYPE == "debug") {
+            try {
+                action.run();
+            } catch (Throwable t) {
+                debugCallbackError(where, t);
+            }
         }
     }
 

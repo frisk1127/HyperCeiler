@@ -25,6 +25,7 @@ import android.view.Menu
 import android.view.MenuItem
 import com.sevtinge.hyperceiler.libhook.R
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
+import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool
 import io.github.lingqiqi5211.ezhooktool.core.findMethod
 import io.github.lingqiqi5211.ezhooktool.core.loadClass
 import io.github.lingqiqi5211.ezhooktool.xposed.EzXposed
@@ -34,7 +35,6 @@ import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
 
 @SuppressLint("DiscouragedApi")
 object AddAppManagerEntry : BaseHook() {
-    //override val key = "add_aosp_app_manager_entry"
     private val idIdMiuixActionEndMenuGroup by lazy {
         appContext.resources.getIdentifier("miuix_action_end_menu_group", "id", EzXposed.packageName)
     }
@@ -47,9 +47,12 @@ object AddAppManagerEntry : BaseHook() {
         clazzAppManagerMainActivity.findMethod { name("onCreateOptionsMenu") }
             .createHook {
                 after {
-                    initAppContext(it.thisObject as Activity, true)
+                    val activity = it.thisObject as Activity
+                    initAppContext(activity, true)
+                    val title = AppsTool.getModuleRes(activity)
+                        .getString(R.string.security_center_aosp_app_manager_label)
                     val menuItem = (it.args[0] as Menu).add(
-                        idIdMiuixActionEndMenuGroup, 0, 0, R.string.security_center_aosp_app_manager
+                        idIdMiuixActionEndMenuGroup, 0, 0, title
                     )
                     menuItem.intent = Intent(Intent.ACTION_MAIN).setClassName(
                         "com.android.settings",

@@ -42,7 +42,9 @@ import com.sevtinge.hyperceiler.libhook.utils.api.ThreadPoolManager;
 import com.sevtinge.hyperceiler.libhook.utils.hookapi.tool.AppsTool;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import io.github.libxposed.api.XposedModule;
@@ -85,6 +87,7 @@ public class XposedInitEntry extends XposedModule {
 
     protected String processName;
     private final Object prefsInitLock = new Object();
+    private final Set<String> loadedSecondaryPackages = new HashSet<>();
     private volatile boolean prefsInited = false;
     private volatile boolean runtimeInitialized = false;
 
@@ -109,6 +112,9 @@ public class XposedInitEntry extends XposedModule {
      */
     private void initializeRuntime(@NonNull ModuleLoadedParam param, boolean initializeEzXposed) {
         processName = param.getProcessName();
+        synchronized (loadedSecondaryPackages) {
+            loadedSecondaryPackages.clear();
+        }
         try { HookDiagnostics.bootstrap(processName,getModuleApplicationInfo().sourceDir); } catch (Throwable ignored) { /* observation only */ }
         try {
             initPrefs();
@@ -137,9 +143,12 @@ public class XposedInitEntry extends XposedModule {
     @Override
     public void onPackageReady(@NonNull PackageReadyParam lpparam) {
         super.onPackageReady(lpparam);
-        if (!lpparam.isFirstPackage()) return;
-        mTarget = PackageTarget.ofPackageReady(lpparam);
-        EzXposed.initOnPackageReady(lpparam);
+        if (lpparam.isFirstPackage()) {
+            mTarget = PackageTarget.ofPackageReady(lpparam);
+            EzXposed.initOnPackageReady(lpparam);
+            return;
+        }
+        installSecondaryPackageHooks(PackageTarget.ofPackageReady(lpparam));
     }
 
     @Override
@@ -455,7 +464,40 @@ public class XposedInitEntry extends XposedModule {
     }
 
     protected void invokeInit(PackageTarget target) {
-        invokeInitInternal(target.getPackageName(), module -> module.onLoad(target));
+        invokeInitInternal(target.getPackageName(), false, module -> module.onLoad(target));
+    }
+
+    private void installSecondaryPackageHooks(@NonNull PackageTarget target) {
+        String packageName = target.getPackageName();
+        HashMap<String, DataBase> dataMap = DataBase.get();
+        boolean hasExactMatch = dataMap.values().stream()
+            .anyMatch(data -> packageName.equals(data.targetPackage));
+        if (!hasExactMatch) {
+            return;
+        }
+        synchronized (loadedSecondaryPackages) {
+            if (!loadedSecondaryPackages.add(packageName)) {
+                return;
+            }
+        }
+        try {
+            initPrefs();
+        } catch (Throwable t) {
+            XposedLog.w(TAG, processName,
+                "Failed to initialize prefs for secondary package: " + packageName, t);
+            return;
+        }
+        if (prepareHookLoad(packageName)) {
+            return;
+        }
+        XposedLog.i(TAG, processName,
+            "Loading secondary package hooks in shared process: " + packageName);
+        PackageTarget previousTarget = BaseLoad.getTarget();
+        try {
+            invokeInitInternal(packageName, true, module -> module.onLoad(target));
+        } finally {
+            BaseLoad.restoreTarget(previousTarget);
+        }
     }
 
     private void loadSystemEntryHooks(PackageTarget target) {
@@ -477,7 +519,7 @@ public class XposedInitEntry extends XposedModule {
         }
     }
 
-    private void invokeInitInternal(String packageName, ModuleLoader loader) {
+    private void invokeInitInternal(String packageName, boolean exactOnly, ModuleLoader loader) {
         HashMap<String, DataBase> dataMap = DataBase.get();
 
         ClassLoader classLoader = getClass().getClassLoader();
@@ -490,6 +532,7 @@ public class XposedInitEntry extends XposedModule {
         ModuleMatcher matcher = new ModuleMatcher(context);
 
         dataMap.forEach((className, data) -> {
+            if (exactOnly && !packageName.equals(data.targetPackage)) return;
             if (!matcher.shouldLoad(data, packageName)) return;
             try {
                 Class<?> clazz = classLoader.loadClass(className);

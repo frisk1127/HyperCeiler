@@ -163,6 +163,12 @@ public abstract class BaseLoad {
         }
     }
 
+    static void restoreTarget(PackageTarget target) {
+        synchronized (sLock) {
+            sTarget = target;
+        }
+    }
+
     public static ClassLoader getClassLoader() {
         PackageTarget target = getTarget();
         return target != null ? target.getClassLoader() : null;

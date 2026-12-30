@@ -431,20 +431,25 @@ public abstract class BaseHook {
 
     // ==================== 类查找 ====================
 
+    private static ClassLoader resolveDefaultClassLoader() {
+        ClassLoader targetLoader = BaseLoad.getClassLoader();
+        return targetLoader != null ? targetLoader : EzXposed.getSafeClassLoader();
+    }
+
     public static Class<?> findClass(String className) {
-        return ClassUtils.loadClass(className, EzXposed.getSafeClassLoader());
+        return ClassUtils.loadClass(className, resolveDefaultClassLoader());
     }
 
     public static Class<?> findClass(String className, ClassLoader classLoader) {
-        return ClassUtils.loadClass(className, classLoader != null ? classLoader : EzXposed.getSafeClassLoader());
+        return ClassUtils.loadClass(className, classLoader != null ? classLoader : resolveDefaultClassLoader());
     }
 
     public static Class<?> findClassIfExists(String className) {
-        return ClassUtils.loadClassOrNull(className, EzXposed.getSafeClassLoader());
+        return ClassUtils.loadClassOrNull(className, resolveDefaultClassLoader());
     }
 
     public static Class<?> findClassIfExists(String className, ClassLoader classLoader) {
-        return ClassUtils.loadClassOrNull(className, classLoader != null ? classLoader : EzXposed.getSafeClassLoader());
+        return ClassUtils.loadClassOrNull(className, classLoader != null ? classLoader : resolveDefaultClassLoader());
     }
 
     // ==================== 字段操作 ====================

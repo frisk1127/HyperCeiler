@@ -49,7 +49,7 @@ android {
         minSdk = 35
         targetSdk = 37
         versionCode = gitVersionCode
-        versionName = "2.11.170"
+        versionName = "2.11.171"
 
         val buildTime = SimpleDateFormat("yyyy-MM-dd HH:mm:ss").apply {
             timeZone = TimeZone.getTimeZone("Asia/Shanghai")
@@ -215,6 +215,7 @@ java {
 kotlin.jvmToolchain(25)
 
 dependencies {
+    implementation(libs.libsu.service)
     implementation(libs.viewpager2)
     implementation(libs.expansion)
     implementation(projects.library.core)
@@ -226,25 +227,3 @@ dependencies {
     annotationProcessor (libs.room.compiler)
 }
 
-/**
- * Host-side native tests for the NativeHookRuntime (app/src/main/cpp/nativehook/)
- * and the desktop Dart hook's host-testable layers.
- *
- * These run on the build machine, not on Android: they need no device and no
- * Android SDK. On Linux they also build the ARM64 assembly harness test; on
- * macOS that single test is skipped by the script (eventfd / GNU as).
- *
- * Usage: ./gradlew :app:hostNativeTests
- * Optional: ./gradlew :app:hostNativeTests -PlibappSo=/path/to/libapp.so
- */
-tasks.register<Exec>("hostNativeTests") {
-    group = "verification"
-    description = "Compiles and runs the host native tests (no device required)"
-    workingDir = rootProject.projectDir
-    val script = rootProject.file("tests/run_host_native_tests.sh")
-    commandLine(buildList {
-        add("bash")
-        add(script.absolutePath)
-        (project.findProperty("libappSo") as String?)?.let { add(it) }
-    })
-}

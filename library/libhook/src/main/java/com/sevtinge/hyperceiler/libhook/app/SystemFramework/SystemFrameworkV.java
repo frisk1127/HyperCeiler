@@ -66,6 +66,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.CleanShareM
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.ClipboardWhitelist;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.DeleteOnPostNotification;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.DisableCleaner;
+import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.DedupeFabricatedOverlay;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.DisableGestureMonitor;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.DisablePrestartFramework;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.DisableMiuiLite;
@@ -177,6 +178,7 @@ public class SystemFrameworkV extends BaseLoad {
         initHook(GMSDozeFixFramework.INSTANCE, PrefsBridge.getBoolean("powerkeeper_gms_doze_fix"));
         initHook(new NativeFilePicker(), PrefsBridge.getBoolean("system_framework_native_file_picker"));
         initHook(new DisablePrestartFramework(), PrefsBridge.getBoolean("home_other_disable_prestart"));
+        initHook(new DedupeFabricatedOverlay());
 
         if (PrefsBridge.getBoolean("misound_bluetooth")) {
             initHook(new EffectBinderProxy());

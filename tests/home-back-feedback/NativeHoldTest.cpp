@@ -29,29 +29,35 @@ int main() {
     check(!state.ready(4027), "fast movement has not settled");
     check(state.ready(4210), "fast full pull settles within 200ms");
     event(2, 421, 1003, 4220);
-    check(state.geometry(true), "small jitter stays armed");
+    check(state.ready(4237) && state.can_commit(), "small jitter stays armed");
+    // Minor withdrawal that stays past 33% remains armed (matches legacy GestureStubView$H).
     for (int n = 1; n <= 4; n++)
         event(2, 424 - 3 * n, 1000, 4230 + n * 10);
-    check(!state.geometry(true), "small withdrawals accumulate from peak");
-    check(!state.ready(5000), "stationary retreat does not rearm above full travel");
+    check(state.ready(4400) && state.can_commit(), "minor jitter above 33% stays armed");
+    // Pulling back below 33% and settling cancels readiness.
+    event(2, 300, 1000, 4500);
+    check(!state.ready(4800) && !state.can_commit(), "retreating below 33% cancels readiness");
+    // Repulling past 33% and settling rearms cleanly.
     event(2, 424, 1000, 5100);
     check(!state.ready(5100), "repull must be evaluated anew");
-    check(state.ready(5200), "repull can rearm without a long fixed timer");
+    check(state.ready(5300) && state.can_commit(), "repull can rearm without a long fixed timer");
 
     event(0, 4, 1000, 6000);
     event(2, 604, 1000, 6100);
-    check(state.ready(6400), "overpull arms");
+    check(state.ready(6400) && state.can_commit(), "overpull arms");
     event(2, 592, 1000, 6410);
-    check(!state.geometry(true), "overpull still cancels on small retreat");
-    check(!state.ready(6800), "overpull retreat stays cancelled");
+    check(state.ready(6600) && state.can_commit(), "overpull small jitter above 33% stays armed");
+    // Fast outward flick towards edge cancels on release (legacy onSwipeStop).
+    event(2, 450, 1000, 6610);
+    check(!state.can_commit(), "fast outward flick cancels on release");
     event(0, 1196, 1000, 7000);
     event(2, 800, 1100, 7200);
-    check(state.ready(7500) && !state.left(), "right full travel");
-    event(2, 812, 1100, 7510);
-    check(!state.geometry(true), "right retreat");
+    check(state.ready(7500) && !state.left() && state.can_commit(), "right full travel");
+    event(2, 950, 1100, 7510);
+    check(!state.ready(7800) && !state.can_commit(), "right retreat below 33% cancels");
     event(0, 4, 1000, 8000);
     event(2, 404, 1500, 8200);
-    check(!state.ready(8500), "vertical drag");
+    check(state.ready(8500) && state.can_commit(), "diagonal thumb arc past 33% still arms");
     event(0, 4, 1000, 9000);
     event(2, 404, 1000, 9010);
     event(1, 404, 1000, 9020);
@@ -91,8 +97,8 @@ int main() {
     state.update(1, 2, 1, 2184, 600, 32200, 3, 2608, 7, 1200);
     check(state.ready(32500) && !state.left() && state.limit == 396,
           "landscape right uses actual screen width");
-    state.update(1, 2, 1, 2196, 600, 32510, 3, 2608, 7, 1200);
-    check(!state.geometry(true), "landscape small withdrawal cancels");
+    state.update(1, 2, 1, 2350, 600, 32510, 3, 2608, 7, 1200);
+    check(!state.ready(32800) && !state.can_commit(), "landscape retreat below 33% cancels");
     state.update(1, 0, 1, 4, 600, 33000, 3, 2608, 7, 1200);
     state.update(1, 2, 1, 399, 600, 33200, 3, 2608, 7, 1200);
     check(!state.ready(33500), "landscape partial pull stays back");

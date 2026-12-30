@@ -7,13 +7,15 @@
 namespace home_back_feedback {
 struct HoldState {
     static constexpr uint64_t sample_ms = 17;
+    static constexpr float speed_limit_px = 20.f;
     uintptr_t owner = 0;
     uint64_t revision = 0, start = 0, latest = 0, sampled = 0, full_since = 0;
     float start_x = 0, start_y = 0, x = 0, y = 0, density = 1, width = 0;
-    float limit = 0, basis = 0, peak = 0, rearm_from = 0, slow_x = 0, fast_x = 0;
-    bool active = false, retracting = false, basis_known = false;
+    float limit = 0, basis = 0, slow_x = 0, fast_x = 0;
+    bool active = false, basis_known = false, recent = false;
     void reset() {
         active = false;
+        recent = false;
         full_since = 0;
     }
     bool left() const {
@@ -22,9 +24,16 @@ struct HoldState {
     float inward() const {
         return left() ? x - start_x : start_x - x;
     }
+    // Mirrors legacy GestureStubView.isSwipeRightInDirection()
+    bool in_direction() const {
+        return left() ? x >= slow_x : x <= slow_x;
+    }
+    // Mirrors legacy GestureStubView.isInSpeedLimit(20)
+    bool speed_ok() const {
+        return std::abs(x - slow_x) < speed_limit_px && std::abs(x - fast_x) < speed_limit_px;
+    }
     bool geometry(bool armed) const {
-        return active && !retracting && inward() >= limit - (armed ? 4 * density : 0) &&
-               std::abs(y - start_y) <= std::abs(x - start_x);
+        return active && inward() >= limit - (armed ? 4 * density : 0);
     }
     void advance(uint64_t now) {
         if (!active || now < sampled)
@@ -36,6 +45,38 @@ struct HoldState {
         slow_x = x + (slow_x - x) * std::pow(.75f, float(count));
         fast_x = x + (fast_x - x) * std::pow(.5f, float(count));
         sampled += count * sample_ms;
+    }
+    // Mirrors legacy GestureStubView$H (msg 0x105) state machine:
+    // - Pulling past 33% and settling enters recent.
+    // - Once in recent, continuing inward or jittering/settling above 33% stays in recent.
+    // - Settling back below 33% returns to back.
+    // - Fast outward flick is cancelled on release via can_commit().
+    bool evaluate(uint64_t now) {
+        if (!active || now - start > 10000) {
+            recent = false;
+            return false;
+        }
+        advance(now);
+        float dist = inward();
+        bool stable = speed_ok();
+        if (!in_direction()) {
+            if (stable) {
+                if (dist < limit)
+                    recent = false;
+                else if (full_since && now >= full_since + sample_ms)
+                    recent = true;
+            }
+        } else {
+            if (!stable) {
+                if (!recent)
+                    recent = false;
+            } else if (dist >= limit && full_since && now >= full_since + sample_ms) {
+                recent = true;
+            } else {
+                recent = false;
+            }
+        }
+        return recent;
     }
     bool update(uintptr_t receiver, int action, int pointers, float px, float py, int64_t time, float scale,
                 float screen_width, uint64_t config, float short_side = 0) {
@@ -50,6 +91,7 @@ struct HoldState {
         uint64_t stamp = uint64_t(time);
         if (action == 0) {
             active = true;
+            recent = false;
             owner = receiver;
             revision = config;
             start = latest = sampled = stamp;
@@ -61,8 +103,6 @@ struct HoldState {
             basis = span;
             basis_known = short_side > 0;
             limit = basis * 33.f / 100.f;
-            peak = rearm_from = 0;
-            retracting = false;
             return true;
         }
         if (active && !basis_known && short_side > 0 && width == screen_width && owner == receiver &&
@@ -72,6 +112,7 @@ struct HoldState {
                 basis = span;
                 limit = basis * 33.f / 100.f;
                 full_since = 0;
+                recent = false;
             }
         }
         if (!active || owner != receiver || revision != config || width != screen_width || basis != span ||
@@ -80,25 +121,11 @@ struct HoldState {
             return false;
         }
         advance(stamp);
-        bool was_full = geometry(false) && full_since != 0;
+        bool was_full = inward() >= limit && full_since != 0;
         latest = stamp;
         x = px;
         y = py;
-        float distance = inward();
-        if (retracting) {
-            rearm_from = std::min(rearm_from, distance);
-            if (distance >= limit && distance - rearm_from >= 4 * density) {
-                retracting = false;
-                peak = distance;
-            }
-        } else {
-            peak = std::max(peak, distance);
-            if (peak >= limit && peak - distance >= 4 * density) {
-                retracting = true;
-                rearm_from = distance;
-            }
-        }
-        if (!geometry(false))
+        if (inward() < limit)
             full_since = 0;
         else if (!was_full)
             full_since = stamp;
@@ -108,9 +135,12 @@ struct HoldState {
         return sampled + sample_ms;
     }
     bool ready(uint64_t now) {
-        advance(now);
-        return geometry(false) && full_since && now >= full_since + sample_ms && now - start <= 10000 &&
-               std::abs(x - slow_x) < 20 && std::abs(x - fast_x) < 20;
+        return evaluate(now);
+    }
+    // Mirrors legacy GestureStubView$3.onSwipeStop:
+    // A fast flick back towards the edge (!speed_ok() && !in_direction()) cancels the switch.
+    bool can_commit() const {
+        return active && recent && (speed_ok() || in_direction());
     }
 };
 } // namespace home_back_feedback

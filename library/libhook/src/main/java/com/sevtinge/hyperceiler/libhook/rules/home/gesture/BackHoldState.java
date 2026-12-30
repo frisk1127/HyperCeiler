@@ -71,9 +71,7 @@ final class BackHoldState {
 
     boolean geometry(boolean armed) {
         float dx = x - startX;
-        float dy = y - startY;
-        return active && (left() ? dx : -dx) >= (armed ? 32 : 48) * density
-            && Math.abs(dy) <= Math.abs(dx);
+        return active && (left() ? dx : -dx) >= (armed ? 32 : 48) * density;
     }
 
     long deadline() {

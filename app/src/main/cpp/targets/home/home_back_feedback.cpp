@@ -176,15 +176,21 @@ void run() {
                 queue.push_back(command(3));
             }
             bool was_ready = icon_ready.load();
-            bool ready = hold.active && available_session.load() == hold.start &&
-                         (was_ready ? hold.geometry(true) : hold.ready(now));
+            bool ready = hold.active && available_session.load() == hold.start && hold.evaluate(now);
             if (ready && !was_ready) {
                 icon_ready.store(true);
                 refresh = true;
+                if (presented_session.load() != hold.start && queue.size() < 32) {
+                    presented_session.store(hold.start);
+                    Request presented_req = command(5);
+                    put(presented_req, 8, hold.start);
+                    queue.push_back(std::move(presented_req));
+                }
                 __android_log_print(ANDROID_LOG_INFO, "HyperCeiler.BackArrow",
                                     "native hold ready session=%llu fullMs=%llu limitPx=%.1f",
                                     static_cast<unsigned long long>(hold.start),
-                                    static_cast<unsigned long long>(now - hold.full_since), hold.limit);
+                                    static_cast<unsigned long long>(now >= hold.full_since ? now - hold.full_since : 0),
+                                    hold.limit);
             } else if (!ready && was_ready) {
                 icon_ready.store(false);
                 presented_session.store(0);
@@ -207,7 +213,7 @@ void run() {
                     changed.wait(guard, [] { return !queue.empty() || hold.active; });
                 else {
                     uint64_t wake = available_session.load() == hold.start ? hold.start + 10001 : next_poll;
-                    if (!ready)
+                    if (!ready || !hold.speed_ok())
                         wake = std::min(wake, hold.deadline());
                     changed.wait_for(guard, std::chrono::milliseconds(wake > now ? wake - now : 1));
                 }
@@ -297,19 +303,18 @@ bool hc_back_feedback_touch(uintptr_t owner, int action, int pointers, float x, 
             presented_session.store(0);
             active_session.store(uint64_t(time));
         } else if (action == 1) {
-            shown = icon_ready.load() && presented_session.load() == hold.start && hold.geometry(true);
+            shown = icon_ready.load() && presented_session.load() == hold.start && hold.can_commit();
             hold.reset();
             active_session.store(0);
             icon_ready.store(false);
-        } else if (icon_ready.load() && !hold.geometry(true)) {
+        } else if (icon_ready.load() && !hold.evaluate(uint64_t(time))) {
             icon_ready.store(false);
             presented_session.store(0);
             queue.push_back(command(6));
             refresh = true;
             __android_log_print(ANDROID_LOG_INFO, "HyperCeiler.BackArrow",
-                                "native hold cancelled session=%llu retreatDp=%.1f",
-                                static_cast<unsigned long long>(hold.start),
-                                (hold.peak - hold.inward()) / hold.density);
+                                "native hold cancelled session=%llu inwardPx=%.1f limitPx=%.1f",
+                                static_cast<unsigned long long>(hold.start), hold.inward(), hold.limit);
         }
         changed.notify_one();
     }

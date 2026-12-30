@@ -25,9 +25,9 @@ public final class StateTest {
         check(!s.geometry(true), "pulling back cancels readiness");
         sample(s, 0, 1196, 1000, 2000);
         sample(s, 2, 1000, 1100, 2200);
-        check(s.ready(2500) && !s.left(), "right-side diagonal accepted when horizontal dominates");
+        check(s.ready(2500) && !s.left(), "right-side diagonal accepted");
         sample(s, 2, 1000, 1250, 2600);
-        check(!s.geometry(true), "vertical drag cannot commit");
+        check(s.geometry(true), "diagonal thumb arc retains armed state");
         sample(s, 0, 4, 1000, 3000);
         sample(s, 2, 340, 1000, 3250);
         sample(s, 1, 340, 1000, 3270);

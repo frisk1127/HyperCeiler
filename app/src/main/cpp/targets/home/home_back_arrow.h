@@ -233,12 +233,14 @@ inline std::optional<Targets> resolve(std::span<const std::byte> bytes) {
 
 extern void *hc_back_path_draw_original;
 extern void *hc_back_bitmap_draw_original;
+extern void *hc_back_positions_original;
 extern void *hc_back_view_vsync_original;
 extern void *hc_back_view_destroy_original;
 extern void *hc_back_density_original;
 extern "C" int hc_back_density(void *);
 extern "C" void hc_back_path_draw(void *, void *, void *, const float *, const float *);
 extern "C" void hc_back_bitmap_draw(void *, void *, void *, const float *, const float *);
+extern "C" void hc_back_positions(void *, const void *, const void *, float, float);
 extern "C" void hc_back_view_vsync(void *);
 extern "C" void hc_back_view_destroy(void *);
 void hc_back_arrow_bind(uintptr_t, const home_back_arrow::Targets &);

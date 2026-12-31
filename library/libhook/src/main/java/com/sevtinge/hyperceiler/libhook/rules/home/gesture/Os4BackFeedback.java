@@ -32,7 +32,9 @@ import java.io.FileInputStream;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -52,6 +54,14 @@ public final class Os4BackFeedback {
     private static long pendingTime;
     private static volatile long cancellation;
     private static boolean armed;
+    private static final int ICON_SIZE = 96;
+    private static final int ICON_CACHE_MAX = 16;
+    private static final Map<String, byte[]> ICON_CACHE = new LinkedHashMap<>(ICON_CACHE_MAX, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, byte[]> eldest) {
+            return size() > ICON_CACHE_MAX;
+        }
+    };
     private static final Runnable expire = Os4BackFeedback::reset;
 
     private Os4BackFeedback() {}
@@ -71,6 +81,11 @@ public final class Os4BackFeedback {
             app.registerReceiver(new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
+                    if (Intent.ACTION_CONFIGURATION_CHANGED.equals(intent.getAction())) {
+                        synchronized (ICON_CACHE) {
+                            ICON_CACHE.clear();
+                        }
+                    }
                     reset();
                 }
             }, filter);
@@ -405,15 +420,30 @@ public final class Os4BackFeedback {
             if (((Integer) window.getClass().getMethod("getActivityType").invoke(window)) != 1) {
                 continue;
             }
+            int windowingMode = (Integer) window.getClass().getMethod("getWindowingMode").invoke(window);
+            if (windowingMode == 2 || windowingMode == 5) {
+                continue;
+            }
             ComponentName component = component(task);
             if (component == null) {
                 continue;
             }
+            String pkg = component.getPackageName();
+            byte[] cached;
+            synchronized (ICON_CACHE) {
+                cached = ICON_CACHE.get(pkg);
+            }
+            if (cached != null) {
+                return new Target(current.taskId, id, user, component, cached);
+            }
             PackageManager pm = app.getPackageManager();
             try {
-                android.content.pm.ApplicationInfo info =
-                    pm.getApplicationInfo(component.getPackageName(), 0);
-                return new Target(current.taskId, id, user, component, pm.getApplicationIcon(info));
+                android.content.pm.ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
+                byte[] pixels = renderSquircleIcon(pm.getApplicationIcon(info));
+                synchronized (ICON_CACHE) {
+                    ICON_CACHE.put(pkg, pixels);
+                }
+                return new Target(current.taskId, id, user, component, pixels);
             } catch (PackageManager.NameNotFoundException ignored) {
             }
         }
@@ -455,6 +485,53 @@ public final class Os4BackFeedback {
         }
     }
 
+    private static byte[] renderSquircleIcon(Drawable icon) {
+        Bitmap bitmap = Bitmap.createBitmap(ICON_SIZE, ICON_SIZE, Bitmap.Config.ARGB_8888);
+        try {
+            icon.setBounds(0, 0, ICON_SIZE, ICON_SIZE);
+            icon.draw(new Canvas(bitmap));
+            ByteBuffer buffer = ByteBuffer.allocate(ICON_SIZE * ICON_SIZE * 4);
+            bitmap.copyPixelsToBuffer(buffer);
+            byte[] pixels = buffer.array();
+            applyMiuiSquircleMask(pixels);
+            return pixels;
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    private static void applyMiuiSquircleMask(byte[] rgba) {
+        final float half = ICON_SIZE * 0.5f;
+        final float edge = 0.96f;
+        final float aaWidth = 0.032f;
+        final float edgeHi = edge + aaWidth * 0.5f;
+        for (int y = 0; y < ICON_SIZE; y++) {
+            float v = Math.abs((y + 0.5f) / half - 1.0f);
+            float v2 = v * v;
+            float v4 = v2 * v2;
+            for (int x = 0; x < ICON_SIZE; x++) {
+                float u = Math.abs((x + 0.5f) / half - 1.0f);
+                float u2 = u * u;
+                float u4 = u2 * u2;
+                float r = (float) Math.sqrt(Math.sqrt(u4 + v4));
+                float cov = Math.max(0.0f, Math.min(1.0f, (edgeHi - r) / aaWidth));
+                int off = (y * ICON_SIZE + x) * 4;
+                if (cov <= 0.0f) {
+                    rgba[off] = 0;
+                    rgba[off + 1] = 0;
+                    rgba[off + 2] = 0;
+                    rgba[off + 3] = 0;
+                } else if (cov < 1.0f) {
+                    int a = Math.min(255, (int) ((rgba[off + 3] & 0xff) * cov + 0.5f));
+                    rgba[off] = (byte) Math.min(a, (int) ((rgba[off] & 0xff) * cov + 0.5f));
+                    rgba[off + 1] = (byte) Math.min(a, (int) ((rgba[off + 1] & 0xff) * cov + 0.5f));
+                    rgba[off + 2] = (byte) Math.min(a, (int) ((rgba[off + 2] & 0xff) * cov + 0.5f));
+                    rgba[off + 3] = (byte) a;
+                }
+            }
+        }
+    }
+
     private static final class Target {
         final int source;
         final int id;
@@ -462,21 +539,12 @@ public final class Os4BackFeedback {
         final ComponentName component;
         final byte[] pixels;
 
-        Target(int source, int id, int user, ComponentName component, Drawable icon) {
+        Target(int source, int id, int user, ComponentName component, byte[] pixels) {
             this.source = source;
             this.id = id;
             this.user = user;
             this.component = component;
-            Bitmap bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
-            try {
-                icon.setBounds(0, 0, 96, 96);
-                icon.draw(new Canvas(bitmap));
-                ByteBuffer buffer = ByteBuffer.allocate(96 * 96 * 4);
-                bitmap.copyPixelsToBuffer(buffer);
-                pixels = buffer.array();
-            } finally {
-                bitmap.recycle();
-            }
+            this.pixels = pixels;
         }
     }
 }

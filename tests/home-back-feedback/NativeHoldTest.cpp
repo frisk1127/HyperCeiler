@@ -117,16 +117,19 @@ int main() {
     auto sample = [&](uint64_t session, bool ready, uint64_t now) {
         return morph.sample(session, ready, now);
     };
-    check(sample(1, false, 0).icon == 1 && !morph.animating, "ordinary arrow is unchanged");
-    check(sample(1, true, 10).icon == 0 && morph.animating, "icon transition starts small");
-    check(std::abs(sample(1, true, 60).icon - .75f) < .001f, "100ms quadratic icon expansion");
-    check(sample(1, true, 110).icon == 1 && !morph.animating, "icon animation finishes at 100ms");
-    check(sample(1, false, 120).icon == 0 && morph.animating, "cancel animates incoming back arrow");
-    check(sample(1, false, 220).icon == 1 && !morph.animating, "back arrow finishes at 100ms");
-    sample(1, true, 230);
-    sample(1, true, 270);
-    check(sample(1, false, 280).icon == 0 && morph.animating, "interrupted transition reverses");
-    check(sample(2, false, 300).icon == 1 && !morph.animating, "new gesture does not inherit animation");
-    check(sample(0, false, 310).icon == 1 && !morph.animating, "gesture end stops animation frames");
+    check(sample(1, false, 0).progress == 0 && !morph.animating, "ordinary arrow stays at 0");
+    check(sample(1, true, 10).progress == 0 && morph.animating, "icon transition starts from 0");
+    check(std::abs(sample(1, true, 100).progress - .5f) < .001f, "180ms smooth expansion midpoint");
+    check(sample(1, true, 190).progress == 1 && !morph.animating, "icon animation finishes at 180ms");
+    check(sample(1, false, 200).progress == 1 && morph.animating, "cancel reverses from 1");
+    check(std::abs(sample(1, false, 290).progress - .5f) < .001f, "cancel reverses smoothly");
+    check(sample(1, false, 380).progress == 0 && !morph.animating, "back arrow finishes at 180ms");
+    sample(1, true, 400);
+    float mid = sample(1, true, 490).progress;
+    check(std::abs(mid - .5f) < .001f, "halfway transition");
+    check(std::abs(sample(1, false, 490).progress - mid) < .001f && morph.animating,
+          "interrupted transition reverses without jump");
+    check(sample(2, false, 600).progress == 0 && !morph.animating, "new gesture does not inherit animation");
+    check(sample(0, false, 610).progress == 0 && !morph.animating, "gesture end stops animation frames");
     std::cout << "Native hold and morph: " << checks << " checks passed\n";
 }

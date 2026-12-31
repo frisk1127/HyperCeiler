@@ -28,6 +28,7 @@ struct Binding {
 std::optional<Binding> storage;
 std::atomic<const Binding*> binding{nullptr};
 std::atomic<void*> retained{nullptr},validated{nullptr};
+std::atomic_bool back_haptic_required{false};
 std::atomic_bool constructor_matches{false};
 std::atomic_flag capturing=ATOMIC_FLAG_INIT,setting_up=ATOMIC_FLAG_INIT;
 std::vector<nhk::GotHook<>> hooks;
@@ -38,6 +39,7 @@ unsigned attempts=0;
 int64_t retry=0,identity_at=0,installed_at=0;
 int64_t now(){timespec t{};clock_gettime(CLOCK_BOOTTIME,&t);return int64_t(t.tv_sec)*1000+t.tv_nsec/1000000;}
 bool needed() {
+    if(back_haptic_required.load(std::memory_order_acquire))return true;
     if(home_local_config::requested())return true;
     char value[PROP_VALUE_MAX]={};
     if(__system_property_get("debug.hyperceiler.home_keyguard_probe",value)>0&&std::strcmp(value,"1")==0)return true;
@@ -179,9 +181,19 @@ void hc_native_context_refresh() {
     __android_log_print(ANDROID_LOG_INFO,"HyperCeiler.HomeConfig",
         "native Context captured and retained, SDK uid/pid and stock constructor handle match, no Java VM required");
 }
+void hc_native_context_require_back_haptic(bool enabled) {
+    back_haptic_required.store(enabled,std::memory_order_release);
+}
 void* hc_native_context_get(){return needed()?validated.load(std::memory_order_acquire):nullptr;}
+void* hc_native_context_get_retained(){
+    if(!needed())return nullptr;
+    if(auto* v=validated.load(std::memory_order_acquire))return v;
+    return retained.load(std::memory_order_acquire);
+}
 #else
 void hc_native_context_prime(){}
 void hc_native_context_refresh(){}
+void hc_native_context_require_back_haptic(bool){}
 void* hc_native_context_get(){return nullptr;}
+void* hc_native_context_get_retained(){return nullptr;}
 #endif

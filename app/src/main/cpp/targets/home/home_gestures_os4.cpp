@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 #include "home_gestures_os4.h"
 #include "home_back_feedback.h"
+#include "home_native_context.h"
 #include "home_workspace_swipe.h"
 #include <android/log.h>
 #include <android/binder_ibinder.h>
@@ -230,7 +231,11 @@ bool hc_gestures_bind(uintptr_t base,const home_gestures::Targets&t) {
     return true;
 }
 void hc_gestures_config(const home_gestures::Config &config) {
-    if(config.quick)hc_back_feedback_start();
+    hc_native_context_require_back_haptic(config.quick);
+    if(config.quick) {
+        hc_native_context_prime();
+        hc_back_feedback_start();
+    }
     if(!config.quick)hc_back_feedback_cancel();
     char diagnostic[PROP_VALUE_MAX]{};
     probe.store(__system_property_get("debug.hyperceiler.gesture_probe",diagnostic)>0&&diagnostic[0]=='1',std::memory_order_relaxed);

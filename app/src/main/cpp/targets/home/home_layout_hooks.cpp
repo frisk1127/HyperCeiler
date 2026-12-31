@@ -42,6 +42,7 @@ extern "C" void hc_home_diagnostic_sample();
 #endif
 #include "home_gestures_os4.h"
 #include "home_back_arrow.h"
+#include "home_back_local_backend.h"
 #include "home_workspace_gesture.h"
 #include "home_workspace_swipe.h"
 #include "home_title_render.h"
@@ -2487,6 +2488,7 @@ std::optional<Located> locate() {
 
     Located located;
     if (const auto rust = open_library(*path, "libapp_launcher.so", all)) {
+        hc_back_local_resolve_get_resources(rust->bytes.data(), rust->bytes.size(), rust->load_base);
         if(!g_slots[kBackArrowPathSlot].backend_owned&&!g_slots[kBackArrowBitmapSlot].backend_owned) {
             auto arrow=home_back_arrow::resolve(rust->bytes);
             uintptr_t a=0,b=0,p=0,c=0,d=0,f=0;nhk::CodeSource as{},bs{},ps{},cs{},ds{},fs{};Words aw{},bw{},pw{},cw{},dw{},fw{};

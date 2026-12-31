@@ -47,6 +47,7 @@ target_sources(HyperCeilerNative PRIVATE targets/home/home_layout_config.cpp
     targets/home/home_layout_hooks.cpp
     targets/home/home_gestures_os4.cpp
     targets/home/home_back_feedback.cpp
+    targets/home/home_back_local_backend.c
     targets/home/home_back_arrow.cpp
     targets/home/home_recents_haptic_runtime.cpp
         targets/home/home_share_apk_runtime.cpp
@@ -100,6 +101,8 @@ file(GLOB HYPERCEILER_TWEAKS_SOURCES
     ${HYPERCEILER_TWEAKS_DIR}/*.cpp ${HYPERCEILER_TWEAKS_DIR}/xz/*.c)
 set_source_files_properties(${HYPERCEILER_TWEAKS_SOURCES} PROPERTIES
     COMPILE_OPTIONS "-Wno-everything;-Wnon-pod-varargs;-Wformat;-Werror=format-security")
+set_source_files_properties(targets/home/home_back_local_backend.c PROPERTIES
+    COMPILE_OPTIONS "-Wno-everything;-Wformat;-Werror=format-security")
 
 option(HYPERCEILER_DOCK_NATIVE_MOTION "Dynamically resolve OS4 native recents animation" ON)
 if(HYPERCEILER_DOCK_NATIVE_MOTION)

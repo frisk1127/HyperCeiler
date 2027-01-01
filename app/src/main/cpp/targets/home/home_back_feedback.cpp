@@ -193,16 +193,11 @@ bool hc_back_feedback_touch(uintptr_t owner, int action, int pointers, float x, 
                             float density, float width, uint64_t revision) {
     if (!started.load(std::memory_order_acquire))
         return false;
-    float live_w = native_screen_width.load(std::memory_order_acquire);
-    float effective_width = live_w > 0.f ? live_w : width;
-    float short_side = native_short_side.load(std::memory_order_acquire);
-    if (short_side <= 0.f || short_side > effective_width)
-        short_side = effective_width;
+    float short_side = std::min(width, native_short_side.load(std::memory_order_acquire));
     bool shown = false, valid = false, refresh = false;
     {
         std::lock_guard guard(lock);
-        valid = hold.update(owner, action, pointers, x, y, time, density, effective_width, revision,
-                            short_side);
+        valid = hold.update(owner, action, pointers, x, y, time, density, width, revision, short_side);
         if (!valid) {
             active_session.store(0, std::memory_order_release);
             icon_ready.store(false, std::memory_order_release);

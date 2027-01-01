@@ -19,7 +19,7 @@ struct HoldState {
         full_since = 0;
     }
     bool left() const {
-        return start_x < width / 2;
+        return start_x < basis / 2;
     }
     float inward() const {
         return left() ? x - start_x : start_x - x;

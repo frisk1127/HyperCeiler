@@ -360,9 +360,11 @@ typedef void (*fn_pause_reset_t)(void *self);
 typedef void (*fn_haptic_ext_t)(void *runtime_ctx, int32_t effect_id);
 
 /* Task & Scene switching C-ABIs */
+typedef struct RResRVecPtr (*fn_Task_get_running_tasks_t)(int32_t max_num);
 typedef struct RResRVecPtr (*fn_Task_get_tasks_t)(int32_t max_num,
                                                    uint8_t filter_only_visible_recents,
-                                                   uint8_t keep_intent_extra);
+                                                   uint8_t keep_intent_extra,
+                                                   int32_t display_id);
 typedef struct RResRVecPtr (*fn_Task_get_recent_tasks_t)(int32_t max_num, int32_t flags);
 typedef int32_t (*fn_TaskInfo_get_i32_t)(const void *info);
 typedef const void *(*fn_TaskInfo_get_ptr_t)(const void *info);
@@ -512,6 +514,7 @@ struct TaskApis {
     bool initialized;
     bool ready;
     fn_haptic_ext_t haptic_ext;
+    fn_Task_get_running_tasks_t get_running_tasks;
     fn_Task_get_tasks_t get_tasks;
     fn_Task_get_recent_tasks_t get_recent_tasks;
     fn_TaskInfo_get_i32_t running_get_task_id;
@@ -759,6 +762,8 @@ static void ensure_task_apis(void) {
     g_task_apis.haptic_ext =
         (fn_haptic_ext_t)resolve_public_sym(bg_lib, "HapticFeedback_perform_ext_haptic_feedback");
 
+    g_task_apis.get_running_tasks =
+        (fn_Task_get_running_tasks_t)resolve_public_sym(ui_lib, "Task_get_running_tasks");
     g_task_apis.get_tasks = (fn_Task_get_tasks_t)resolve_public_sym(ui_lib, "Task_get_tasks");
     g_task_apis.get_recent_tasks =
         (fn_Task_get_recent_tasks_t)resolve_public_sym(ui_lib, "Task_get_recent_tasks");
@@ -793,7 +798,7 @@ static void ensure_task_apis(void) {
             ui_lib, "Scene_start_activity_from_recents");
 
     g_task_apis.ready =
-        g_task_apis.get_tasks != NULL &&
+        (g_task_apis.get_running_tasks != NULL || g_task_apis.get_tasks != NULL) &&
         g_task_apis.get_recent_tasks != NULL &&
         g_task_apis.running_get_task_id != NULL &&
         g_task_apis.running_get_top_activity_type != NULL &&
@@ -3896,21 +3901,32 @@ static int32_t get_current_task_info(int32_t *out_display) {
     int32_t cur_tid = -1;
     int32_t cur_display = 0;
 
-    struct RResRVecPtr run_res = g_task_apis.get_tasks(1, 0, 0);
+    struct RResRVecPtr run_res = g_task_apis.get_running_tasks != NULL
+                                     ? g_task_apis.get_running_tasks(5)
+                                     : g_task_apis.get_tasks(5, 0, 0, -1);
     if (run_res.tag == 0) {
         size_t len = run_res.u.vec.len;
         void **items = run_res.u.vec.data;
-        if (len >= 1 && items != NULL && items[0] != NULL) {
-            int32_t tid = g_task_apis.running_get_task_id(items[0]);
-            int32_t atype = g_task_apis.running_get_top_activity_type(items[0]);
-            cur_display = g_task_apis.running_get_display_id(items[0]);
-            if (atype == ACTIVITY_TYPE_STANDARD) {
+        for (size_t i = 0; i < len && items != NULL; i++) {
+            if (items[i] == NULL) continue;
+            int32_t tid = g_task_apis.running_get_task_id(items[i]);
+            int32_t atype = g_task_apis.running_get_top_activity_type(items[i]);
+            int32_t did = g_task_apis.running_get_display_id(items[i]);
+            if (i == 0) cur_display = did;
+            if (atype == ACTIVITY_TYPE_STANDARD && tid > 0) {
                 cur_tid = tid;
+                cur_display = did;
+                break;
+            }
+            if (atype == 2 /* ACTIVITY_TYPE_HOME */) {
+                cur_tid = -1;
+                cur_display = did;
+                break;
             }
         }
         drop_rvec_like(&run_res.u.vec, run_res.u.vec.vtable);
     } else {
-        LOGW("Task_get_tasks failed: %.*s",
+        LOGW("Task_get_running_tasks failed: %.*s",
              (int)run_res.u.err.len,
              run_res.u.err.data ? (const char *)run_res.u.err.data : "");
         drop_rvec_like(&run_res.u.err, run_res.u.err.vtable);
@@ -4170,6 +4186,7 @@ bool hc_back_local_preload(int32_t *out_task_id, uint8_t *out_rgba96, bool *out_
     if (icon_cache_lookup(meta.pkg, out_rgba96, &cached_has_icon)) {
         free(meta.mem_rgba);
         if (out_has_icon != NULL) *out_has_icon = cached_has_icon;
+        LOGI("preloaded cached icon pkg='%s' cur=%d target=%d", meta.pkg, cur_tid, target_tid);
         return true;
     }
 

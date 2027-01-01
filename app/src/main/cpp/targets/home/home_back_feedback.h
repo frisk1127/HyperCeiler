@@ -21,6 +21,7 @@ bool hc_back_feedback_presented(uint64_t session);
 
 void hc_back_feedback_start();
 void hc_back_feedback_short_side(float pixels);
+void hc_back_feedback_screen_width(float pixels);
 bool hc_back_feedback_touch(uintptr_t owner, int action, int pointers, float x, float y, int64_t time,
                             float density, float width, uint64_t revision);
 void hc_back_feedback_cancel();

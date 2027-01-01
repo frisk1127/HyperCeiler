@@ -24,6 +24,7 @@ std::atomic<uint64_t> active_session{0}, presented_session{0};
 std::atomic_bool icon_ready{false};
 std::atomic<uint64_t> available_session{0};
 std::atomic<float> native_short_side{0};
+std::atomic<float> native_screen_width{0};
 home_back_feedback::HoldState hold;
 
 std::mutex icon_lock;
@@ -180,15 +181,28 @@ void hc_back_feedback_short_side(float pixels) {
                             "native screen shortSidePx=%.1f", pixels);
 }
 
+void hc_back_feedback_screen_width(float pixels) {
+    if (!std::isfinite(pixels) || pixels <= 0 || pixels > 32768)
+        return;
+    if (native_screen_width.exchange(pixels, std::memory_order_acq_rel) != pixels)
+        __android_log_print(ANDROID_LOG_INFO, "HyperCeiler.BackArrow",
+                            "native screen widthPx=%.1f", pixels);
+}
+
 bool hc_back_feedback_touch(uintptr_t owner, int action, int pointers, float x, float y, int64_t time,
                             float density, float width, uint64_t revision) {
     if (!started.load(std::memory_order_acquire))
         return false;
-    float short_side = std::min(width, native_short_side.load(std::memory_order_acquire));
+    float live_w = native_screen_width.load(std::memory_order_acquire);
+    float effective_width = live_w > 0.f ? live_w : width;
+    float short_side = native_short_side.load(std::memory_order_acquire);
+    if (short_side <= 0.f || short_side > effective_width)
+        short_side = effective_width;
     bool shown = false, valid = false, refresh = false;
     {
         std::lock_guard guard(lock);
-        valid = hold.update(owner, action, pointers, x, y, time, density, width, revision, short_side);
+        valid = hold.update(owner, action, pointers, x, y, time, density, effective_width, revision,
+                            short_side);
         if (!valid) {
             active_session.store(0, std::memory_order_release);
             icon_ready.store(false, std::memory_order_release);

@@ -296,9 +296,13 @@ extern "C" void hc_back_positions(void *out, const void *view, const void *anim_
 extern "C" int hc_back_density(void *configuration) {
     int dpi = reinterpret_cast<int (*)(void *)>(hc_back_density_original)(configuration);
     if (bound.load(std::memory_order_acquire) && dpi >= 80 && dpi <= 1280) {
+        int width_dp = api.width_dp(configuration);
+        int height_dp = api.height_dp(configuration);
+        if (width_dp > 0 && width_dp <= 8192)
+            hc_back_feedback_screen_width(width_dp * dpi / 160.f);
         int smallest = api.smallest_dp(configuration);
         if (smallest <= 0)
-            smallest = std::min(api.width_dp(configuration), api.height_dp(configuration));
+            smallest = std::min(width_dp, height_dp);
         if (smallest > 0 && smallest <= 8192)
             hc_back_feedback_short_side(smallest * dpi / 160.f);
     }

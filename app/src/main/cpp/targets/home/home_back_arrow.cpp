@@ -116,7 +116,6 @@ bool draw_icon(void *view, void *canvas, const float *rect, const float *params,
     float arrow_cx = (rect[2] + rect[3]) * .5f;
     float center = arrow_cx + (side == 0 ? -.04f : .04f) * bubble_w;
     float cy = params[2];
-    float arrow_h = field<float>(view, shape.height);
     int window_width = field<int>(view, shape.rect + 8) - field<int>(view, shape.rect);
     if (!std::isfinite(center) || !std::isfinite(cy) || !std::isfinite(bubble_w) ||
         window_width <= 0 || window_width > 1000 || base_alpha <= 0 || base_alpha > 255)
@@ -141,12 +140,11 @@ bool draw_icon(void *view, void *canvas, const float *rect, const float *params,
             return false;
         api.filter(cache.paint, true);
     }
-    float max_sz = bubble_w > 1.f ? bubble_w * .80f : float(window_width) * .88f;
+    float max_sz = bubble_w > 1.f ? bubble_w * .66f : float(window_width) * .66f;
     if (max_sz <= 1.f)
         return false;
     float min_sz = std::min(max_sz, 24.f);
-    float target_sz = std::max(arrow_h * 1.55f, bubble_w * .72f);
-    float base_sz = std::clamp(target_sz, min_sz, max_sz);
+    float base_sz = std::clamp(bubble_w * .60f, min_sz, max_sz);
     float pop = .72f + .28f * ease_out_cubic(u);
     float size = base_sz * pop;
     if (size < 1.f)

@@ -82,6 +82,7 @@ public:
 struct Targets {
     uint64_t home=0,back=0,scene=0;
     uint32_t home_mode=0;
+    bool back_owned=false;
     // Validated PLT addresses; calls use the current image's imported ABI, never RTLD_DEFAULT guesses.
     std::array<uint64_t,10> imports{};
 };
@@ -125,6 +126,7 @@ inline std::optional<Targets> resolve(std::span<const std::byte> bytes) {
     auto h=owner(" Home on_touch_event , action="),b=owner(" on_swipe_stop, is_finish: ");
     auto handled=owner(" Home on_touch_event: event already handled by another handler");
     auto mid=owner(" on_swipe_stop mid_state: mid_state_swipe_outward=");
+    if(!mid)mid=owner("on_swipe_stop result: should_invoke_back=");
     if(!h||!b||!handled||!mid||h->begin!=handled->begin||b->begin!=mid->begin
         ||h->end-h->begin>0x4000||b->end-b->begin>0x5000||h->begin==b->begin)return {};
     // The original home mode gate is retained. Decode its receiver field, not a version offset.
@@ -162,9 +164,11 @@ inline std::optional<Targets> resolve(std::span<const std::byte> bytes) {
             helper|=pc>=8&&*image->word(pc-8)==0xaa1403e0&&*image->word(pc-4)==0xaa1303e1;
         }
         // Owned MotionEvent: the original dispatcher drops X19 on its common epilogue.
+        // Newer launcher builds pass a borrowed MotionEvent and finish by event id instead.
         if(*target==t.imports[8]&&pc>=4&&*image->word(pc-4)==0xaa1303e0)drop=true;
     }
-    if(!self||!event||!masked||!helper||!drop)return {};
+    if(!self||!event||!masked||!helper)return {};
+    t.back_owned=drop;
     // The normal workspace arrives through PlatformScene, not the recents Home
     // handler above. Two log encodings share the prefix; prove the MotionEvent
     // consumer's ABI/imports and borrowed lifetime, never select the first string.

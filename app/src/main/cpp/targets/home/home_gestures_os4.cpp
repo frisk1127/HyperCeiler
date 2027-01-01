@@ -40,6 +40,7 @@ struct Api {
     void (*drop)(void*)=nullptr;
     int (*pointer_id)(void*,size_t)=nullptr;
     uint32_t home_mode=0;
+    bool back_owned=false;
 };
 Api api;
 std::mutex lock;
@@ -207,7 +208,9 @@ template<class F> void forward_owned(F original,void *event,home_gestures::Decis
 extern "C" void hc_back_touch(void *owner,void *event) {
     using F=void(*)(void*,void*);
     auto original=reinterpret_cast<F>(hc_back_touch_original);if(!original)return;
-    forward_owned([&](void *input){original(owner,input);},event,observe(owner,event,true));
+    const auto decision=observe(owner,event,true);
+    if(api.back_owned)forward_owned([&](void *input){original(owner,input);},event,decision);
+    else forward([&]{original(owner,event);},event,decision);
 }
 
 bool hc_gestures_bind(uintptr_t base,const home_gestures::Targets&t) {
@@ -227,7 +230,7 @@ bool hc_gestures_bind(uintptr_t base,const home_gestures::Targets&t) {
         reinterpret_cast<void(*)(void*,int)>(base+t.imports[6]),
         reinterpret_cast<void*(*)(void*)>(base+t.imports[7]),
         reinterpret_cast<void(*)(void*)>(base+t.imports[8]),
-        reinterpret_cast<int(*)(void*,size_t)>(base+t.imports[9]),t.home_mode};
+        reinterpret_cast<int(*)(void*,size_t)>(base+t.imports[9]),t.home_mode,t.back_owned};
     return true;
 }
 void hc_gestures_config(const home_gestures::Config &config) {

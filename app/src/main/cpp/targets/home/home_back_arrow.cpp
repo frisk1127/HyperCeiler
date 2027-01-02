@@ -79,9 +79,9 @@ template <class T> T field(const void *object, size_t offset) {
     std::memcpy(&result, static_cast<const std::byte *>(object) + offset, sizeof result);
     return result;
 }
-float ease_out_cubic(float t) {
+float ease_out_quad(float t) {
     float inv = 1.f - std::clamp(t, 0.f, 1.f);
-    return 1.f - inv * inv * inv;
+    return 1.f - inv * inv;
 }
 Visual visual(const void *view) {
     if (!bound.load(std::memory_order_acquire) || !view)
@@ -103,22 +103,14 @@ Visual visual(const void *view) {
 }
 bool draw_icon(void *view, void *canvas, const float *rect, const float *params, const Visual &value) {
     const auto &icon = value.state.icon;
-    float t = value.frame.progress;
-    if (!icon || t <= .12f)
+    if (!value.state.ready || !icon)
         return false;
-    float u = std::clamp((t - .12f) / .88f, 0.f, 1.f);
-    int base_alpha = field<int>(params, 16);
-    int icon_alpha = std::clamp(int(float(base_alpha) * u), 0, 255);
-    if (icon_alpha <= 0)
-        return true;
-    unsigned side = field<uint8_t>(view, shape.right);
-    float bubble_w = std::abs(rect[1] - rect[0]);
-    float arrow_cx = (rect[2] + rect[3]) * .5f;
-    float center = arrow_cx + (side == 0 ? -.04f : .04f) * bubble_w;
-    float cy = params[2];
+    float center = (rect[2] + rect[3]) * .5f, cy = params[2], scale = params[3];
+    int alpha = field<int>(params, 16);
+    float height = field<float>(view, shape.height) * scale;
     int window_width = field<int>(view, shape.rect + 8) - field<int>(view, shape.rect);
-    if (!std::isfinite(center) || !std::isfinite(cy) || !std::isfinite(bubble_w) ||
-        window_width <= 0 || window_width > 1000 || base_alpha <= 0 || base_alpha > 255)
+    if (!std::isfinite(center) || !std::isfinite(cy) || !std::isfinite(height) || height <= 0 ||
+        window_width <= 0 || window_width > 1000 || alpha <= 0 || alpha > 255)
         return false;
     if (cache.session != icon->session) {
         if (cache.bitmap) {
@@ -140,19 +132,14 @@ bool draw_icon(void *view, void *canvas, const float *rect, const float *params,
             return false;
         api.filter(cache.paint, true);
     }
-    float max_sz = bubble_w > 1.f ? bubble_w * .66f : float(window_width) * .66f;
-    if (max_sz <= 1.f)
-        return false;
-    float min_sz = std::min(max_sz, 24.f);
-    float base_sz = std::clamp(bubble_w * .60f, min_sz, max_sz);
-    float pop = .72f + .28f * ease_out_cubic(u);
-    float size = base_sz * pop;
+    float size = std::min(std::max(height * 1.4f, std::abs(rect[3] - rect[2])), window_width * .88f) *
+                 value.frame.icon;
     if (size < 1.f)
         return true;
-    api.alpha(cache.paint, icon_alpha);
+    api.alpha(cache.paint, alpha);
     api.draw(canvas, cache.bitmap, cache.paint, 0, 0, float(icon->width), float(icon->height),
              center - size * .5f, cy - size * .5f, center + size * .5f, cy + size * .5f);
-    if (u >= .15f && hc_back_feedback_presented(icon->session))
+    if (value.frame.icon >= .15f && hc_back_feedback_presented(icon->session))
         __android_log_print(ANDROID_LOG_INFO, "HyperCeiler.BackArrow",
                             "native icon shown side=%s size=%.1f session=%llu", icon->left ? "left" : "right",
                             size, static_cast<unsigned long long>(icon->session));
@@ -165,23 +152,17 @@ void draw(void *original, void *self, void *view, void *canvas, const float *rec
         return;
     }
     auto value = visual(view);
-    float t = value.frame.progress;
-    if (t <= .005f || !value.state.icon) {
-        reinterpret_cast<Draw>(original)(self, view, canvas, rect, params);
+    if (draw_icon(view, canvas, rect, params, value))
         return;
-    }
-    if (t < .45f) {
-        float fade = 1.f - t / .45f;
-        std::array<float, 6> animated;
-        std::memcpy(animated.data(), params, sizeof(animated));
-        int alpha = std::clamp(int(float(field<int>(params, 16)) * fade), 0, 255);
-        std::memcpy(reinterpret_cast<std::byte *>(animated.data()) + 16, &alpha, sizeof(alpha));
-        animated[3] *= (1.f - .30f * (t / .45f));
-        if (alpha > 0)
-            reinterpret_cast<Draw>(original)(self, view, canvas, rect, animated.data());
-    }
-    if (t > .12f)
-        (void)draw_icon(view, canvas, rect, params, value);
+    std::array<float, 4> bounds;
+    std::array<float, 6> animated;
+    std::memcpy(bounds.data(), rect, sizeof(bounds));
+    std::memcpy(animated.data(), params, sizeof(animated));
+    float center = (rect[2] + rect[3]) * .5f;
+    bounds[2] = center + (rect[2] - center) * value.frame.icon;
+    bounds[3] = center + (rect[3] - center) * value.frame.icon;
+    animated[3] *= value.frame.icon;
+    reinterpret_cast<Draw>(original)(self, view, canvas, bounds.data(), animated.data());
 }
 void refresh_frame(int64_t, void *data) {
     std::unique_ptr<FrameRequest> request(static_cast<FrameRequest *>(data));
@@ -287,7 +268,7 @@ extern "C" void hc_back_positions(void *out, const void *view, const void *anim_
                                   float bg_width, float arrow_width) {
     auto value = visual(view);
     if (value.state.icon && value.frame.progress > .005f)
-        bg_width *= (1.f + .22f * ease_out_cubic(value.frame.progress));
+        bg_width *= (1.f + .20f * ease_out_quad(value.frame.progress));
     using Positions = void (*)(void *, const void *, const void *, float, float);
     reinterpret_cast<Positions>(hc_back_positions_original)(out, view, anim_state, bg_width, arrow_width);
 }

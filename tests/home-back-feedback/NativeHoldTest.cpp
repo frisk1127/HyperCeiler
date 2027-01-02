@@ -118,16 +118,20 @@ int main() {
         return morph.sample(session, ready, now);
     };
     check(sample(1, false, 0).progress == 0 && !morph.animating, "ordinary arrow stays at 0");
-    check(sample(1, true, 10).progress == 0 && morph.animating, "icon transition starts from 0");
-    check(std::abs(sample(1, true, 100).progress - .5f) < .001f, "180ms smooth expansion midpoint");
-    check(sample(1, true, 190).progress == 1 && !morph.animating, "icon animation finishes at 180ms");
+    auto start_f = sample(1, true, 10);
+    check(start_f.progress == 0 && start_f.icon == 0 && morph.animating, "icon transition starts from 0");
+    auto mid_f = sample(1, true, 60);
+    check(std::abs(mid_f.progress - .5f) < .001f && std::abs(mid_f.icon - .75f) < .001f,
+          "100ms smooth expansion and legacy quad pop-in midpoint");
+    auto end_f = sample(1, true, 110);
+    check(end_f.progress == 1 && end_f.icon == 1 && !morph.animating, "icon animation finishes at 100ms");
     check(sample(1, false, 200).progress == 1 && morph.animating, "cancel reverses from 1");
-    check(std::abs(sample(1, false, 290).progress - .5f) < .001f, "cancel reverses smoothly");
-    check(sample(1, false, 380).progress == 0 && !morph.animating, "back arrow finishes at 180ms");
+    check(std::abs(sample(1, false, 250).progress - .5f) < .001f, "cancel reverses smoothly");
+    check(sample(1, false, 300).progress == 0 && !morph.animating, "back arrow finishes at 100ms");
     sample(1, true, 400);
-    float mid = sample(1, true, 490).progress;
+    float mid = sample(1, true, 450).progress;
     check(std::abs(mid - .5f) < .001f, "halfway transition");
-    check(std::abs(sample(1, false, 490).progress - mid) < .001f && morph.animating,
+    check(std::abs(sample(1, false, 450).progress - mid) < .001f && morph.animating,
           "interrupted transition reverses without jump");
     check(sample(2, false, 600).progress == 0 && !morph.animating, "new gesture does not inherit animation");
     check(sample(0, false, 610).progress == 0 && !morph.animating, "gesture end stops animation frames");

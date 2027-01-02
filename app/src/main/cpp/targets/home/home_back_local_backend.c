@@ -41,6 +41,7 @@
 #define PAINT_STYLE_FILL 0
 #define PAINT_STYLE_STROKE 1
 #define MIUI_MOD_ICONS_DIR "/product/media/theme/miui_mod_icons"
+#define MIUI_ACTIVE_THEME_ICONS_ZIP "/data/system/theme/icons"
 #define MAX_VECTOR_PATHS 96
 #define MAX_VECTOR_STACK 16
 #define MAX_SHAPE_GRAD_STOPS 4
@@ -1523,6 +1524,346 @@ static bool try_load_mod_icon_png(const char *name, uint8_t *canvas_96) {
         ok = true;
     }
     free(fbuf);
+    return ok;
+}
+
+/* ---------------- Active MIUI Theme ZIP (/data/system/theme/icons) ---------------- */
+
+struct ThemeZipEntry {
+    char *name;
+    uint32_t local_off;
+    uint32_t comp_size;
+    uint32_t uncomp_size;
+    uint16_t method;
+};
+
+struct ThemeZipIndex {
+    int64_t mtime_sec;
+    int64_t file_size;
+    struct ThemeZipEntry *entries;
+    size_t count;
+};
+
+static struct ThemeZipIndex g_theme_zip = {0, 0, NULL, 0};
+
+struct MiniZStream {
+    const uint8_t *next_in;
+    unsigned int avail_in;
+    unsigned long total_in;
+    uint8_t *next_out;
+    unsigned int avail_out;
+    unsigned long total_out;
+    const char *msg;
+    void *state;
+    void *zalloc;
+    void *zfree;
+    void *opaque;
+    int data_type;
+    unsigned long adler;
+    unsigned long reserved;
+};
+
+typedef int (*fn_inflateInit2_t)(struct MiniZStream *strm, int windowBits,
+                                 const char *version, int stream_size);
+typedef int (*fn_inflate_t)(struct MiniZStream *strm, int flush);
+typedef int (*fn_inflateEnd_t)(struct MiniZStream *strm);
+
+static uint16_t zip_le16(const uint8_t *p) {
+    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+}
+
+static uint32_t zip_le32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static bool theme_pread_all(int fd, void *buf, size_t len, uint64_t off) {
+    uint8_t *p = (uint8_t *)buf;
+    size_t done = 0;
+    while (done < len) {
+        ssize_t n = pread(fd, p + done, len - done, (off_t)(off + done));
+        if (n <= 0) return false;
+        done += (size_t)n;
+    }
+    return true;
+}
+
+static void theme_zip_clear_locked(void) {
+    if (g_theme_zip.entries != NULL) {
+        for (size_t i = 0; i < g_theme_zip.count; i++) {
+            free(g_theme_zip.entries[i].name);
+        }
+        free(g_theme_zip.entries);
+        g_theme_zip.entries = NULL;
+    }
+    g_theme_zip.count = 0;
+    g_theme_zip.mtime_sec = 0;
+    g_theme_zip.file_size = 0;
+}
+
+static void icon_cache_clear_all(void) {
+    pthread_mutex_lock(&g_icon_lock);
+    for (int i = 0; i < ICON_CACHE_CAP; i++) {
+        g_icon_cache[i].valid = false;
+    }
+    pthread_mutex_unlock(&g_icon_lock);
+}
+
+static bool theme_zip_refresh_locked(void) {
+    struct stat st;
+    if (stat(MIUI_ACTIVE_THEME_ICONS_ZIP, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 22) {
+        if (g_theme_zip.count > 0) {
+            theme_zip_clear_locked();
+            icon_cache_clear_all();
+        }
+        return false;
+    }
+    if (g_theme_zip.mtime_sec == (int64_t)st.st_mtime &&
+        g_theme_zip.file_size == (int64_t)st.st_size &&
+        g_theme_zip.entries != NULL) {
+        return true;
+    }
+
+    theme_zip_clear_locked();
+    icon_cache_clear_all();
+
+    int fd = open(MIUI_ACTIVE_THEME_ICONS_ZIP, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+
+    size_t tail_len = (size_t)(st.st_size < 65557 ? st.st_size : 65557);
+    uint64_t tail_off = (uint64_t)st.st_size - tail_len;
+    uint8_t *tail = (uint8_t *)malloc(tail_len);
+    if (tail == NULL || !theme_pread_all(fd, tail, tail_len, tail_off)) {
+        free(tail);
+        close(fd);
+        return false;
+    }
+
+    int64_t eocd_pos = -1;
+    for (int64_t i = (int64_t)tail_len - 22; i >= 0; i--) {
+        if (zip_le32(tail + i) == 0x06054b50u) {
+            eocd_pos = i;
+            break;
+        }
+    }
+    if (eocd_pos < 0) {
+        free(tail);
+        close(fd);
+        return false;
+    }
+    uint32_t cd_size = zip_le32(tail + eocd_pos + 12);
+    uint32_t cd_off = zip_le32(tail + eocd_pos + 16);
+    uint16_t total_entries = zip_le16(tail + eocd_pos + 10);
+    free(tail);
+
+    if (cd_size == 0 || cd_size > 8u * 1024u * 1024u ||
+        (uint64_t)cd_off + cd_size > (uint64_t)st.st_size) {
+        close(fd);
+        return false;
+    }
+
+    uint8_t *cd = (uint8_t *)malloc(cd_size);
+    if (cd == NULL || !theme_pread_all(fd, cd, cd_size, cd_off)) {
+        free(cd);
+        close(fd);
+        return false;
+    }
+    close(fd);
+
+    size_t cap = total_entries > 0 ? total_entries : 64;
+    struct ThemeZipEntry *arr = (struct ThemeZipEntry *)calloc(cap, sizeof(*arr));
+    if (arr == NULL) {
+        free(cd);
+        return false;
+    }
+
+    size_t count = 0;
+    size_t pos = 0;
+    while (pos + 46 <= cd_size && count < cap) {
+        if (zip_le32(cd + pos) != 0x02014b50u) break;
+        uint16_t method = zip_le16(cd + pos + 10);
+        uint32_t comp_sz = zip_le32(cd + pos + 20);
+        uint32_t uncomp_sz = zip_le32(cd + pos + 24);
+        uint16_t name_len = zip_le16(cd + pos + 28);
+        uint16_t extra_len = zip_le16(cd + pos + 30);
+        uint16_t cmt_len = zip_le16(cd + pos + 32);
+        uint32_t local_off = zip_le32(cd + pos + 42);
+        size_t next = pos + 46u + name_len + extra_len + cmt_len;
+        if (next > cd_size) break;
+        if ((method == 0 || method == 8) && name_len > 4 && name_len < 256 &&
+            uncomp_sz > 0 && uncomp_sz <= ICON_MAX_FILE_BYTES &&
+            memcmp(cd + pos + 46 + name_len - 4, ".png", 4) == 0) {
+            char *nm = (char *)malloc((size_t)name_len + 1u);
+            if (nm != NULL) {
+                memcpy(nm, cd + pos + 46, name_len);
+                nm[name_len] = '\0';
+                arr[count].name = nm;
+                arr[count].local_off = local_off;
+                arr[count].comp_size = comp_sz;
+                arr[count].uncomp_size = uncomp_sz;
+                arr[count].method = method;
+                count++;
+            }
+        }
+        pos = next;
+    }
+    free(cd);
+
+    g_theme_zip.entries = arr;
+    g_theme_zip.count = count;
+    g_theme_zip.mtime_sec = (int64_t)st.st_mtime;
+    g_theme_zip.file_size = (int64_t)st.st_size;
+    LOGI("indexed active theme icons zip: %zu png entries", count);
+    return count > 0;
+}
+
+static uint8_t *theme_zip_read_entry_locked(int fd, const char *entry_name, size_t *out_len) {
+    const struct ThemeZipEntry *hit = NULL;
+    for (size_t i = 0; i < g_theme_zip.count; i++) {
+        if (strcmp(g_theme_zip.entries[i].name, entry_name) == 0) {
+            hit = &g_theme_zip.entries[i];
+            break;
+        }
+    }
+    if (hit == NULL) return NULL;
+
+    uint8_t lhdr[30];
+    if (!theme_pread_all(fd, lhdr, sizeof(lhdr), hit->local_off) ||
+        zip_le32(lhdr) != 0x04034b50u) {
+        return NULL;
+    }
+    uint64_t data_off = (uint64_t)hit->local_off + 30u + zip_le16(lhdr + 26) + zip_le16(lhdr + 28);
+    if (hit->method == 0) {
+        uint8_t *buf = (uint8_t *)malloc(hit->uncomp_size);
+        if (buf == NULL || !theme_pread_all(fd, buf, hit->uncomp_size, data_off)) {
+            free(buf);
+            return NULL;
+        }
+        *out_len = hit->uncomp_size;
+        return buf;
+    }
+    if (hit->method == 8) {
+        uint8_t *cbuf = (uint8_t *)malloc(hit->comp_size);
+        if (cbuf == NULL || !theme_pread_all(fd, cbuf, hit->comp_size, data_off)) {
+            free(cbuf);
+            return NULL;
+        }
+        uint8_t *ubuf = (uint8_t *)malloc(hit->uncomp_size);
+        if (ubuf == NULL) {
+            free(cbuf);
+            return NULL;
+        }
+        fn_inflateInit2_t p_init2 = (fn_inflateInit2_t)resolve_public_sym("/system/lib64/libz.so", "inflateInit2_");
+        fn_inflate_t p_inf = (fn_inflate_t)resolve_public_sym("/system/lib64/libz.so", "inflate");
+        fn_inflateEnd_t p_end = (fn_inflateEnd_t)resolve_public_sym("/system/lib64/libz.so", "inflateEnd");
+        bool ok = false;
+        if (p_init2 && p_inf && p_end) {
+            struct MiniZStream zs;
+            memset(&zs, 0, sizeof(zs));
+            zs.next_in = cbuf;
+            zs.avail_in = hit->comp_size;
+            zs.next_out = ubuf;
+            zs.avail_out = hit->uncomp_size;
+            if (p_init2(&zs, -15, "1.2.11", (int)sizeof(zs)) == 0) {
+                int rc = p_inf(&zs, 4 /* Z_FINISH */);
+                ok = (rc == 1 /* Z_STREAM_END */) && zs.total_out > 0;
+                p_end(&zs);
+            }
+        }
+        free(cbuf);
+        if (!ok) {
+            free(ubuf);
+            return NULL;
+        }
+        *out_len = hit->uncomp_size;
+        return ubuf;
+    }
+    return NULL;
+}
+
+static bool try_load_theme_zip_single_locked(int fd, const char *name, uint8_t *canvas_96) {
+    if (!is_safe_icon_filename(name)) return false;
+    static const char *const kPrefixes[] = {
+        "res/drawable-xxxhdpi/",
+        "res/drawable-xxhdpi/",
+        "res/drawable-xhdpi/",
+        ""
+    };
+    char key[256];
+    for (size_t i = 0; i < sizeof(kPrefixes) / sizeof(kPrefixes[0]); i++) {
+        int n = snprintf(key, sizeof(key), "%s%s.png", kPrefixes[i], name);
+        if (n <= 0 || (size_t)n >= sizeof(key)) continue;
+        size_t fsz = 0;
+        uint8_t *fbuf = theme_zip_read_entry_locked(fd, key, &fsz);
+        if (fbuf == NULL) continue;
+        uint8_t *rgba = NULL;
+        int sw = 0, sh = 0;
+        bool ok = false;
+        if (decode_bytes_to_rgba(fbuf, fsz, &rgba, &sw, &sh)) {
+            blit_rgba_into_rect(canvas_96, rgba, sw, sh,
+                                0.0f, 0.0f, (float)ICON_OUT_SIZE, (float)ICON_OUT_SIZE, false);
+            free(rgba);
+            ok = true;
+        }
+        free(fbuf);
+        if (ok) return true;
+    }
+    return false;
+}
+
+static bool try_load_theme_zip_layered_locked(int fd, const char *name, uint8_t *canvas_96) {
+    if (!is_safe_icon_filename(name)) return false;
+    static const char *const kPrefixes[] = {
+        "res/drawable-xxxhdpi/",
+        "res/drawable-xxhdpi/",
+        "res/drawable-xhdpi/"
+    };
+    char key[256];
+    for (size_t i = 0; i < sizeof(kPrefixes) / sizeof(kPrefixes[0]); i++) {
+        bool any = false;
+        for (int layer = 0; layer < 4; layer++) {
+            int n = snprintf(key, sizeof(key), "%s%s/%d.png", kPrefixes[i], name, layer);
+            if (n <= 0 || (size_t)n >= sizeof(key)) break;
+            size_t fsz = 0;
+            uint8_t *fbuf = theme_zip_read_entry_locked(fd, key, &fsz);
+            if (fbuf == NULL) break;
+            uint8_t *rgba = NULL;
+            int sw = 0, sh = 0;
+            if (decode_bytes_to_rgba(fbuf, fsz, &rgba, &sw, &sh)) {
+                blit_rgba_into_rect(canvas_96, rgba, sw, sh,
+                                    0.0f, 0.0f, (float)ICON_OUT_SIZE, (float)ICON_OUT_SIZE, any);
+                free(rgba);
+                any = true;
+            }
+            free(fbuf);
+        }
+        if (any) return true;
+    }
+    return false;
+}
+
+static bool try_load_active_theme_icon(const char *pkg, const char *cls, uint8_t *canvas_96) {
+    static pthread_mutex_t s_theme_lock = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&s_theme_lock);
+    if (!theme_zip_refresh_locked()) {
+        pthread_mutex_unlock(&s_theme_lock);
+        return false;
+    }
+    int fd = open(MIUI_ACTIVE_THEME_ICONS_ZIP, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        pthread_mutex_unlock(&s_theme_lock);
+        return false;
+    }
+    bool ok = false;
+    if (cls != NULL && cls[0] != '\0') {
+        ok = try_load_theme_zip_single_locked(fd, cls, canvas_96) ||
+             try_load_theme_zip_layered_locked(fd, cls, canvas_96);
+    }
+    if (!ok && pkg != NULL && pkg[0] != '\0') {
+        ok = try_load_theme_zip_single_locked(fd, pkg, canvas_96) ||
+             try_load_theme_zip_layered_locked(fd, pkg, canvas_96);
+    }
+    close(fd);
+    pthread_mutex_unlock(&s_theme_lock);
     return ok;
 }
 
@@ -3612,6 +3953,13 @@ static bool load_icon_rgba96(const char *pkg,
     }
 
     memset(out_rgba96, 0, (size_t)ICON_OUT_SIZE * ICON_OUT_SIZE * 4u);
+
+    /* Tier 0: Active MIUI theme icon pack (/data/system/theme/icons) */
+    if (try_load_active_theme_icon(pkg, cls, out_rgba96)) {
+        apply_miui_squircle_mask(out_rgba96);
+        *out_tier = "theme_zip";
+        return true;
+    }
 
     /* Tier 1: /product/media/theme/miui_mod_icons/<pkg>.png or <cls>.png */
     if (try_load_mod_icon_png(pkg, out_rgba96) ||

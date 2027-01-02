@@ -75,6 +75,7 @@ import com.sevtinge.hyperceiler.libhook.rules.securitycenter.other.SkipCountDown
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.AddSideBarExpandReceiver;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.BlurSecurity;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.RedirectBgmRecognition;
+import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.RemoveSidebarAppLimit;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.UnlockPadSidebar;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.game.GamePerformanceWildMode;
 import com.sevtinge.hyperceiler.libhook.rules.securitycenter.sidebar.game.RemoveGameToast;
@@ -117,6 +118,7 @@ public class SecurityCenter extends BaseLoad {
         initHook(new RemoveOpenAppConfirmationPopup(), PrefsBridge.getBoolean("security_center_remove_open_app_confirmation_popup"));
 
         // 全局侧边栏（非 DexKit）
+        initHook(RemoveSidebarAppLimit.INSTANCE, PrefsBridge.getBoolean("security_center_remove_sidebar_app_limit"));
         initHook(new NewBoxBlur(), PrefsBridge.getBoolean("security_center_newbox_custom_enable"));
         initHook(SidebarLineCustom.INSTANCE, PrefsBridge.getBoolean("security_center_sidebar_line_color"));
         initHook(new AddSideBarExpandReceiver(), PrefsBridge.getBoolean("security_center_hide_sidebar"));

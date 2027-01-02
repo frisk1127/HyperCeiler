@@ -1656,6 +1656,8 @@
     <string name="security_center_hide_sidebar">Hide sidebar</string>
     <string name="security_center_unlock_pad_sidebar">Unlock tablet app sidebar</string>
     <string name="security_center_unlock_pad_sidebar_summary">Remove tablet restrictions on the global app sidebar</string>
+    <string name="security_center_remove_sidebar_app_limit">Remove sidebar app restrictions</string>
+    <string name="security_center_remove_sidebar_app_limit_summary">Allow apps that do not support freeform or are blacklisted to appear in the sidebar app list</string>
     <string name="security_center_leave_open">Leave the slide unfolded</string>
     <string name="security_center_sidebar_show_suggest">Disable show suggest apps</string>
     <string name="security_center_unlock_new_vb">Unlock new Video toolbox</string>

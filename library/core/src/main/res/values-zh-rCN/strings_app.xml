@@ -1607,6 +1607,8 @@
     <string name="security_center_hide_sidebar">隐藏侧边栏</string>
     <string name="security_center_unlock_pad_sidebar">解锁平板应用侧边栏</string>
     <string name="security_center_unlock_pad_sidebar_summary">解除平板端全局侧边栏功能限制，支持在游戏或视频等场景快速唤起应用小窗</string>
+    <string name="security_center_remove_sidebar_app_limit">解除侧边栏应用限制</string>
+    <string name="security_center_remove_sidebar_app_limit_summary">允许在侧边栏应用列表中显示并添加不支持小窗或位于黑名单的应用</string>
     <string name="security_center_leave_open">保留侧滑展开</string>
     <string name="security_center_sidebar_show_suggest">禁止展示推荐应用</string>
     <string name="security_center_unlock_new_vb">解锁新版视频工具箱</string>

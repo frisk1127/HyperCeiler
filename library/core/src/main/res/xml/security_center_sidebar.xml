@@ -29,6 +29,12 @@
 
         <SwitchPreference
             android:defaultValue="false"
+            android:key="prefs_key_security_center_remove_sidebar_app_limit"
+            android:summary="@string/security_center_remove_sidebar_app_limit_summary"
+            android:title="@string/security_center_remove_sidebar_app_limit" />
+
+        <SwitchPreference
+            android:defaultValue="false"
             android:key="prefs_key_security_center_hide_sidebar"
             android:title="@string/security_center_hide_sidebar" />
 
